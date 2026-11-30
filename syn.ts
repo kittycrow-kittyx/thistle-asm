@@ -1,4 +1,4 @@
-import { fallbackValue } from "./checked.js";
+import { fallbackValue, indexOr, lastOr, recordOr } from "./checked.js";
 import { requireValue } from "./checked.js";
 interface QuoteState { quote: string; escaped: boolean; }
 
@@ -30,7 +30,7 @@ export const parts = (s: string, sep = ","): string[] => {
 export const clean = (s: string): string => {
   const state: QuoteState = { quote: "", escaped: false };
   for (let i = 0; i < s.length; i++) {
-    const c = s.charAt(i), n = (fallbackValue(s[i + 1], () => null));
+    const c = s.charAt(i), n = (indexOr(s, i + 1, () => null));
     if (quoted(state, c)) continue;
     if (c === ";" || c === "#" || c === "/" && n === "/") return s.slice(0, i).trim();
   }
@@ -45,7 +45,7 @@ const hx = (s: string, at: number, n: number): [string, number] => {
 
 export const quote = (s: string): string => {
   const q = s.trim();
-  if (q.length < 2 || !["'", "\""].includes(q.charAt(0)) || (fallbackValue(q.at(-1), () => null)) !== (fallbackValue(q[0], () => null))) throw new Error("quoted string expected");
+  if (q.length < 2 || !["'", "\""].includes(q.charAt(0)) || (lastOr(q, () => null)) !== (indexOr(q, 0, () => null))) throw new Error("quoted string expected");
   let out = "";
   for (let i = 1; i < q.length - 1; i++) {
     const c = q.charAt(i);
@@ -60,7 +60,7 @@ export const quote = (s: string): string => {
     if (/[0-7]/.test(n)) {
       const x = requireValue(new RegExp(`^[0-7]{1,3}`).exec(q.slice(i)), "new RegExp(`^[0-7]{1,3}`).exec(q.slice(i))")[0];
       out += String.fromCharCode(Number.parseInt(x, 8)); i += x.length - 1;
-    } else out += fallbackValue(m[n], () => n);
+    } else out += recordOr(m, n, () => n);
   }
   return out;
 };

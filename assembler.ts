@@ -1,6 +1,6 @@
 import { recover } from "./outcome.js";
 import type { Operations } from "./outcome.js";
-import { fallbackValue } from "./checked.js";
+import { fallbackValue, findOr, mapOr, popOr, indexOr, recordOr } from "./checked.js";
 import { requireValue } from "./checked.js";
 import { enc } from "./codec.js";
 import { BY_NAME, I_SZ, Op, reg, word } from "./isa.js";
@@ -58,9 +58,9 @@ const baseRegister = (parse: (s: string) => number | null, name: string, l: Line
 
 const memoryOperand = (s: string, l: Line, parse: (s: string) => number | null): [number, string] => {
   const bracket = /^\[\s*([A-Za-z0-9]+)\s*(?:([+-])\s*(.+))?\]$/.exec(s);
-  if (bracket) return [baseRegister(parse, requireValue((fallbackValue(bracket[1], () => null)), "base register"), l), (fallbackValue(bracket[3], () => null)) ? ((fallbackValue(bracket[2], () => null)) === "-" ? "-(" : "(") + (fallbackValue(bracket[3], () => "")) + ")" : "0"];
+  if (bracket) return [baseRegister(parse, requireValue((indexOr(bracket, 1, () => null)), "base register"), l), (indexOr(bracket, 3, () => null)) ? ((indexOr(bracket, 2, () => null)) === "-" ? "-(" : "(") + (indexOr(bracket, 3, () => "")) + ")" : "0"];
   const offset = /^(.+)\(\s*([A-Za-z0-9]+)\s*\)$/.exec(s);
-  if (offset) return [baseRegister(parse, requireValue((fallbackValue(offset[2], () => null)), "base register"), l), requireValue((fallbackValue(offset[1], () => null)), "memory offset")];
+  if (offset) return [baseRegister(parse, requireValue((indexOr(offset, 2, () => null)), "base register"), l), requireValue((indexOr(offset, 1, () => null)), "memory offset")];
   throw new AsmErr(l, `memory operand expected, got '${s}'`);
 };
 
@@ -115,7 +115,7 @@ export class Asm {
     for (;;) {
       const m = /^([A-Za-z_.$][A-Za-z0-9_.$]*):/.exec(s);
       if (!m) break;
-      this.label(requireValue((fallbackValue(m[1], () => null)), "m[1]"), l); s = s.slice(m[0].length).trim();
+      this.label(requireValue((indexOr(m, 1, () => null)), "m[1]"), l); s = s.slice(m[0].length).trim();
     }
     if (!s) return;
     if (s.startsWith(".")) this.dir(s, l); else this.ins(s, l);
@@ -132,7 +132,7 @@ export class Asm {
   private dir(s: string, l: Line): void {
     const m = /^(\.[A-Za-z][\w.]*)\b\s*(.*)$/.exec(s);
     if (!m) throw new AsmErr(l, `bad directive '${s}'`);
-    const k = requireValue((fallbackValue(m[1], () => null)), "m[1]").toLowerCase(), a = requireValue((fallbackValue(m[2], () => null)), "m[2]").trim();
+    const k = requireValue((indexOr(m, 1, () => null)), "m[1]").toLowerCase(), a = requireValue((indexOr(m, 2, () => null)), "m[2]").trim();
     switch (k) {
       case ".text":
       case ".data":
@@ -140,13 +140,13 @@ export class Asm {
       case ".bss": { this.setSec(k); return; }
       case ".section":
       case ".pushsection": {
-        const p = parts(a), name = (fallbackValue(p[0], () => "")).replace(/^"|"$/g, "");
+        const p = parts(a), name = (indexOr(p, 0, () => "")).replace(/^"|"$/g, "");
         if (!name) throw new AsmErr(l, `${k} needs a name`);
         if (k === ".pushsection") this.stk.push(this.sec.name);
-        const [df, db] = secDef(name), flg = (fallbackValue(p[1], () => null)) ? quote(requireValue(fallbackValue(p[1], () => null), "section flags")) : df, bss = p.some(x => /nobits/i.test(x)) || db;
+        const [df, db] = secDef(name), flg = (indexOr(p, 1, () => null)) ? quote(requireValue(indexOr(p, 1, () => null), "section flags")) : df, bss = p.some(x => /nobits/i.test(x)) || db;
         this.setSec(name, flg, bss); return;
       }
-      case ".popsection": { const q = (fallbackValue(this.stk.pop(), () => null)); if (!q) throw new AsmErr(l, ".popsection without .pushsection"); this.setSec(q); return; }
+      case ".popsection": { const q = (popOr(this.stk, () => null)); if (!q) throw new AsmErr(l, ".popsection without .pushsection"); this.setSec(q); return; }
       case ".previous": { const q = this.prev; this.prev = this.sec.name; this.setSec(q, null, null, false); return; }
       case ".align":
       case ".balign":
@@ -182,19 +182,19 @@ export class Asm {
       case ".space":
       case ".skip":
       case ".zero": {
-        const p = parts(a), n = this.abs(fallbackValue(p[0], () => ""), this.dot(), l), v = k === ".zero" ? 0 : this.abs(fallbackValue(p[1], () => "0"), this.dot(), l);
+        const p = parts(a), n = this.abs(indexOr(p, 0, () => ""), this.dot(), l), v = k === ".zero" ? 0 : this.abs(indexOr(p, 1, () => "0"), this.dot(), l);
         this.fill(n, v, l); return;
       }
       case ".fill": {
-        const p = parts(a), n = this.abs(fallbackValue(p[0], () => ""), this.dot(), l), z = this.abs(fallbackValue(p[1], () => "1"), this.dot(), l), v = this.big(fallbackValue(p[2], () => "0"), this.dot(), l);
+        const p = parts(a), n = this.abs(indexOr(p, 0, () => ""), this.dot(), l), z = this.abs(indexOr(p, 1, () => "1"), this.dot(), l), v = this.big(indexOr(p, 2, () => "0"), this.dot(), l);
         if (z < 1 || z > 8) throw new AsmErr(l, ".fill item size must be 1..8");
         for (let i = 0; i < n; i++) for (let j = 0; j < z; j++) this.fill(1, Number(v >> BigInt(j * 8) & 255n), l);
         return;
       }
       case ".org": {
-        const p = parts(a), n = this.abs(fallbackValue(p[0], () => ""), this.dot(), l), now = this.at();
+        const p = parts(a), n = this.abs(indexOr(p, 0, () => ""), this.dot(), l), now = this.at();
         if (n < now) throw new AsmErr(l, ".org cannot move backwards");
-        this.fill(n - now, this.abs(fallbackValue(p[1], () => "0"), this.dot(), l), l); return;
+        this.fill(n - now, this.abs(indexOr(p, 1, () => "0"), this.dot(), l), l); return;
       }
       case ".float":
       case ".single":
@@ -213,7 +213,7 @@ export class Asm {
       case ".extern":
       case ".hidden": { this.attrs(k, a, l); return; }
       case ".type": { this.type(a, l); return; }
-      case ".size": { const p = parts(a); if (p.length !== 2 || !id(requireValue((fallbackValue(p[0], () => null)), "p[0]"))) throw new AsmErr(l, "bad .size"); this.sz.push({ name: requireValue((fallbackValue(p[0], () => null)), "p[0]"), x: expr(requireValue((fallbackValue(p[1], () => null)), "p[1]")), dot: this.dot(), loc: l }); return; }
+      case ".size": { const p = parts(a); if (p.length !== 2 || !id(requireValue((indexOr(p, 0, () => null)), "p[0]"))) throw new AsmErr(l, "bad .size"); this.sz.push({ name: requireValue((indexOr(p, 0, () => null)), "p[0]"), x: expr(requireValue((indexOr(p, 1, () => null)), "p[1]")), dot: this.dot(), loc: l }); return; }
       case ".file": { this.fileDir(a, l); return; }
       case ".loc": { this.locDir(a, l); return; }
       case ".ident": { this.ident.push(quote(a)); return; }
@@ -236,33 +236,33 @@ export class Asm {
   private ins32(s: string, l: Line): void {
     const m = /^([A-Za-z][\w.]*)\b\s*(.*)$/.exec(s);
     if (!m) throw new AsmErr(l, `bad instruction '${s}'`);
-    let n = requireValue((fallbackValue(m[1], () => null)), "m[1]").toLowerCase(), a = parts(requireValue((fallbackValue(m[2], () => null)), "m[2]"));
+    let n = requireValue((indexOr(m, 1, () => null)), "m[1]").toLowerCase(), a = parts(requireValue((indexOr(m, 2, () => null)), "m[2]"));
     const al: Record<string, string> = { b: "jmp", beq: "je", bz: "je", bne: "jne", bnz: "jne", blt: "jl", ble: "jle", bgt: "jg", bge: "jge", blo: "jb", bls: "jbe", bhi: "ja", bhs: "jae", la: "li" };
-    n = fallbackValue(al[n], () => n);
+    n = recordOr(al, n, () => n);
     switch (n) {
-      case "clr": n = "li"; a = [fallbackValue(a[0], () => ""), "0"]; break;
-      case "inc": n = "addi"; a = [fallbackValue(a[0], () => ""), fallbackValue(a[0], () => ""), "1"]; break;
-      case "dec": n = "subi"; a = [fallbackValue(a[0], () => ""), fallbackValue(a[0], () => ""), "1"]; break;
-      case "tst": n = "test"; a = [fallbackValue(a[0], () => ""), fallbackValue(a[0], () => "")]; break;
+      case "clr": n = "li"; a = [indexOr(a, 0, () => ""), "0"]; break;
+      case "inc": n = "addi"; a = [indexOr(a, 0, () => ""), indexOr(a, 0, () => ""), "1"]; break;
+      case "dec": n = "subi"; a = [indexOr(a, 0, () => ""), indexOr(a, 0, () => ""), "1"]; break;
+      case "tst": n = "test"; a = [indexOr(a, 0, () => ""), indexOr(a, 0, () => "")]; break;
     }
-    if (n === "mov" && a.length === 2 && reg(requireValue((fallbackValue(a[1], () => null)), "a[1]")) === null) n = "li";
-    const i = (fallbackValue(BY_NAME.get(n), () => null)); if (!i) throw new AsmErr(l, `unknown instruction ${n}`);
+    if (n === "mov" && a.length === 2 && reg(requireValue((indexOr(a, 1, () => null)), "a[1]")) === null) n = "li";
+    const i = (mapOr(BY_NAME, n, () => null)); if (!i) throw new AsmErr(l, `unknown instruction ${n}`);
     const at = this.at(), d = (x: string | null): number => { const q = reg(x ?? ""); if (q === null) throw new AsmErr(l, `register expected, got '${x ?? ""}'`); return q; };
     let rd = 0, ra = 0, rb = 0, im: string | null = null;
     const need = (z: number): void => { if (a.length !== z) throw new AsmErr(l, `${n} takes ${z} operand${z === 1 ? "" : "s"}`); };
     switch (i.form) {
       case "z": need(0); break;
-      case "r": need(1); rd = d(fallbackValue(a[0], () => null)); break;
-      case "rr": need(2); rd = d(fallbackValue(a[0], () => null)); ra = d(fallbackValue(a[1], () => null)); break;
-      case "rrr": need(3); rd = d(fallbackValue(a[0], () => null)); ra = d(fallbackValue(a[1], () => null)); rb = d(fallbackValue(a[2], () => null)); break;
-      case "ri": need(2); rd = d(fallbackValue(a[0], () => null)); im = requireValue((fallbackValue(a[1], () => null)), "a[1]"); break;
-      case "rri": need(3); rd = d(fallbackValue(a[0], () => null)); ra = d(fallbackValue(a[1], () => null)); im = requireValue((fallbackValue(a[2], () => null)), "a[2]"); break;
-      case "cmp": need(2); ra = d(fallbackValue(a[0], () => null)); rb = d(fallbackValue(a[1], () => null)); break;
-      case "cmpi": need(2); ra = d(fallbackValue(a[0], () => null)); im = requireValue((fallbackValue(a[1], () => null)), "a[1]"); break;
-      case "br": need(1); im = requireValue((fallbackValue(a[0], () => null)), "a[0]"); break;
-      case "memr": { need(2); rd = d(fallbackValue(a[0], () => null)); const q = memoryOperand(requireValue((fallbackValue(a[1], () => null)), "a[1]"), l, reg); ra = q[0]; im = q[1]; break; }
-      case "memw": { need(2); const q = memoryOperand(requireValue((fallbackValue(a[0], () => null)), "a[0]"), l, reg); ra = q[0]; im = q[1]; rd = d(fallbackValue(a[1], () => null)); break; }
-      case "sys": need(1); im = requireValue((fallbackValue(a[0], () => null)), "a[0]"); break;
+      case "r": need(1); rd = d(indexOr(a, 0, () => null)); break;
+      case "rr": need(2); rd = d(indexOr(a, 0, () => null)); ra = d(indexOr(a, 1, () => null)); break;
+      case "rrr": need(3); rd = d(indexOr(a, 0, () => null)); ra = d(indexOr(a, 1, () => null)); rb = d(indexOr(a, 2, () => null)); break;
+      case "ri": need(2); rd = d(indexOr(a, 0, () => null)); im = requireValue((indexOr(a, 1, () => null)), "a[1]"); break;
+      case "rri": need(3); rd = d(indexOr(a, 0, () => null)); ra = d(indexOr(a, 1, () => null)); im = requireValue((indexOr(a, 2, () => null)), "a[2]"); break;
+      case "cmp": need(2); ra = d(indexOr(a, 0, () => null)); rb = d(indexOr(a, 1, () => null)); break;
+      case "cmpi": need(2); ra = d(indexOr(a, 0, () => null)); im = requireValue((indexOr(a, 1, () => null)), "a[1]"); break;
+      case "br": need(1); im = requireValue((indexOr(a, 0, () => null)), "a[0]"); break;
+      case "memr": { need(2); rd = d(indexOr(a, 0, () => null)); const q = memoryOperand(requireValue((indexOr(a, 1, () => null)), "a[1]"), l, reg); ra = q[0]; im = q[1]; break; }
+      case "memw": { need(2); const q = memoryOperand(requireValue((indexOr(a, 0, () => null)), "a[0]"), l, reg); ra = q[0]; im = q[1]; rd = d(indexOr(a, 1, () => null)); break; }
+      case "sys": need(1); im = requireValue((indexOr(a, 0, () => null)), "a[0]"); break;
     }
     this.put(word(i.op, rd, ra, rb), l);
     if (im !== null) this.fx.push({ sec: this.sec.name, off: at + 4, type: i.form === "br" ? "rel32" : "abs32", x: expr(im), dot: { sec: this.sec.name, off: at }, loc: l });
@@ -273,17 +273,17 @@ export class Asm {
   private ins64(s: string, l: Line): void {
     const m = /^([A-Za-z][\w.]*)\b\s*(.*)$/.exec(s);
     if (!m) throw new AsmErr(l, `bad instruction '${s}'`);
-    let n = requireValue((fallbackValue(m[1], () => null)), "m[1]").toLowerCase(), a = parts(requireValue((fallbackValue(m[2], () => null)), "m[2]"));
+    let n = requireValue((indexOr(m, 1, () => null)), "m[1]").toLowerCase(), a = parts(requireValue((indexOr(m, 2, () => null)), "m[2]"));
     const al: Record<string, string> = { b: "jmp", beq: "je", bz: "je", bne: "jne", bnz: "jne", blt: "jl", ble: "jle", bgt: "jg", bge: "jge", blo: "jb", bls: "jbe", bhi: "ja", bhs: "jae", la: "li", ld32: "ld32s" };
-    n = fallbackValue(al[n], () => n);
+    n = recordOr(al, n, () => n);
     switch (n) {
-      case "clr": n = "li"; a = [fallbackValue(a[0], () => ""), "0"]; break;
-      case "inc": n = "addi"; a = [fallbackValue(a[0], () => ""), fallbackValue(a[0], () => ""), "1"]; break;
-      case "dec": n = "subi"; a = [fallbackValue(a[0], () => ""), fallbackValue(a[0], () => ""), "1"]; break;
-      case "tst": n = "test"; a = [fallbackValue(a[0], () => ""), fallbackValue(a[0], () => "")]; break;
+      case "clr": n = "li"; a = [indexOr(a, 0, () => ""), "0"]; break;
+      case "inc": n = "addi"; a = [indexOr(a, 0, () => ""), indexOr(a, 0, () => ""), "1"]; break;
+      case "dec": n = "subi"; a = [indexOr(a, 0, () => ""), indexOr(a, 0, () => ""), "1"]; break;
+      case "tst": n = "test"; a = [indexOr(a, 0, () => ""), indexOr(a, 0, () => "")]; break;
     }
-    if (n === "mov" && a.length === 2 && xreg(requireValue((fallbackValue(a[1], () => null)), "a[1]")) === null) n = "li";
-    const i = (fallbackValue(BY64_NAME.get(n), () => null)); if (!i) throw new AsmErr(l, `unknown thistle64 instruction ${n}`);
+    if (n === "mov" && a.length === 2 && xreg(requireValue((indexOr(a, 1, () => null)), "a[1]")) === null) n = "li";
+    const i = (mapOr(BY64_NAME, n, () => null)); if (!i) throw new AsmErr(l, `unknown thistle64 instruction ${n}`);
     const at = this.at();
     const xr = (x: string | null): number => { const q = xreg(x ?? ""); if (q === null) throw new AsmErr(l, `integer register expected, got '${x ?? ""}'`); return q; };
     const fr = (x: string | null): number => { const q = freg(x ?? ""); if (q === null) throw new AsmErr(l, `float register expected, got '${x ?? ""}'`); return q; };
@@ -291,31 +291,31 @@ export class Asm {
     let rd = 0, ra = 0, rb = 0, im: string | null = null;
     switch (i.form) {
       case "z": need(0); break;
-      case "x": need(1); rd = xr(fallbackValue(a[0], () => null)); break;
-      case "xx": need(2); rd = xr(fallbackValue(a[0], () => null)); ra = xr(fallbackValue(a[1], () => null)); break;
-      case "xxx": need(3); rd = xr(fallbackValue(a[0], () => null)); ra = xr(fallbackValue(a[1], () => null)); rb = xr(fallbackValue(a[2], () => null)); break;
-      case "xi": need(2); rd = xr(fallbackValue(a[0], () => null)); im = requireValue((fallbackValue(a[1], () => null)), "a[1]"); break;
-      case "xxi": need(3); rd = xr(fallbackValue(a[0], () => null)); ra = xr(fallbackValue(a[1], () => null)); im = requireValue((fallbackValue(a[2], () => null)), "a[2]"); break;
-      case "cmp": need(2); ra = xr(fallbackValue(a[0], () => null)); rb = xr(fallbackValue(a[1], () => null)); break;
-      case "cmpi": need(2); ra = xr(fallbackValue(a[0], () => null)); im = requireValue((fallbackValue(a[1], () => null)), "a[1]"); break;
-      case "br": need(1); im = requireValue((fallbackValue(a[0], () => null)), "a[0]"); break;
-      case "memx": { need(2); rd = xr(fallbackValue(a[0], () => null)); const q = memoryOperand(requireValue((fallbackValue(a[1], () => null)), "a[1]"), l, xreg); ra = q[0]; im = q[1]; break; }
-      case "memw": { need(2); const q = memoryOperand(requireValue((fallbackValue(a[0], () => null)), "a[0]"), l, xreg); ra = q[0]; im = q[1]; rd = xr(fallbackValue(a[1], () => null)); break; }
-      case "sys": need(1); im = requireValue((fallbackValue(a[0], () => null)), "a[0]"); break;
-      case "f": need(1); rd = fr(fallbackValue(a[0], () => null)); break;
-      case "ff": need(2); rd = fr(fallbackValue(a[0], () => null)); ra = fr(fallbackValue(a[1], () => null)); break;
-      case "fff": need(3); rd = fr(fallbackValue(a[0], () => null)); ra = fr(fallbackValue(a[1], () => null)); rb = fr(fallbackValue(a[2], () => null)); break;
+      case "x": need(1); rd = xr(indexOr(a, 0, () => null)); break;
+      case "xx": need(2); rd = xr(indexOr(a, 0, () => null)); ra = xr(indexOr(a, 1, () => null)); break;
+      case "xxx": need(3); rd = xr(indexOr(a, 0, () => null)); ra = xr(indexOr(a, 1, () => null)); rb = xr(indexOr(a, 2, () => null)); break;
+      case "xi": need(2); rd = xr(indexOr(a, 0, () => null)); im = requireValue((indexOr(a, 1, () => null)), "a[1]"); break;
+      case "xxi": need(3); rd = xr(indexOr(a, 0, () => null)); ra = xr(indexOr(a, 1, () => null)); im = requireValue((indexOr(a, 2, () => null)), "a[2]"); break;
+      case "cmp": need(2); ra = xr(indexOr(a, 0, () => null)); rb = xr(indexOr(a, 1, () => null)); break;
+      case "cmpi": need(2); ra = xr(indexOr(a, 0, () => null)); im = requireValue((indexOr(a, 1, () => null)), "a[1]"); break;
+      case "br": need(1); im = requireValue((indexOr(a, 0, () => null)), "a[0]"); break;
+      case "memx": { need(2); rd = xr(indexOr(a, 0, () => null)); const q = memoryOperand(requireValue((indexOr(a, 1, () => null)), "a[1]"), l, xreg); ra = q[0]; im = q[1]; break; }
+      case "memw": { need(2); const q = memoryOperand(requireValue((indexOr(a, 0, () => null)), "a[0]"), l, xreg); ra = q[0]; im = q[1]; rd = xr(indexOr(a, 1, () => null)); break; }
+      case "sys": need(1); im = requireValue((indexOr(a, 0, () => null)), "a[0]"); break;
+      case "f": need(1); rd = fr(indexOr(a, 0, () => null)); break;
+      case "ff": need(2); rd = fr(indexOr(a, 0, () => null)); ra = fr(indexOr(a, 1, () => null)); break;
+      case "fff": need(3); rd = fr(indexOr(a, 0, () => null)); ra = fr(indexOr(a, 1, () => null)); rb = fr(indexOr(a, 2, () => null)); break;
       case "fi": {
-        need(2); rd = fr(fallbackValue(a[0], () => null));
-        const v = Number((fallbackValue(a[1], () => NaN))); if (!Number.isFinite(v)) throw new AsmErr(l, `finite float expected, got '${(fallbackValue(a[1], () => null))}'`);
+        need(2); rd = fr(indexOr(a, 0, () => null));
+        const v = Number((indexOr(a, 1, () => NaN))); if (!Number.isFinite(v)) throw new AsmErr(l, `finite float expected, got '${(indexOr(a, 1, () => null))}'`);
         this.put(fword64(i.op, rd, v), l); this.mark(at, l); return;
       }
-      case "fcmp": need(2); ra = fr(fallbackValue(a[0], () => null)); rb = fr(fallbackValue(a[1], () => null)); break;
-      case "xf": need(2); rd = xr(fallbackValue(a[0], () => null)); ra = fr(fallbackValue(a[1], () => null)); break;
-      case "fx": need(2); rd = fr(fallbackValue(a[0], () => null)); ra = xr(fallbackValue(a[1], () => null)); break;
-      case "xff": need(3); rd = xr(fallbackValue(a[0], () => null)); ra = fr(fallbackValue(a[1], () => null)); rb = fr(fallbackValue(a[2], () => null)); break;
-      case "fmemr": { need(2); rd = fr(fallbackValue(a[0], () => null)); const q = memoryOperand(requireValue((fallbackValue(a[1], () => null)), "a[1]"), l, xreg); ra = q[0]; im = q[1]; break; }
-      case "fmemw": { need(2); const q = memoryOperand(requireValue((fallbackValue(a[0], () => null)), "a[0]"), l, xreg); ra = q[0]; im = q[1]; rd = fr(fallbackValue(a[1], () => null)); break; }
+      case "fcmp": need(2); ra = fr(indexOr(a, 0, () => null)); rb = fr(indexOr(a, 1, () => null)); break;
+      case "xf": need(2); rd = xr(indexOr(a, 0, () => null)); ra = fr(indexOr(a, 1, () => null)); break;
+      case "fx": need(2); rd = fr(indexOr(a, 0, () => null)); ra = xr(indexOr(a, 1, () => null)); break;
+      case "xff": need(3); rd = xr(indexOr(a, 0, () => null)); ra = fr(indexOr(a, 1, () => null)); rb = fr(indexOr(a, 2, () => null)); break;
+      case "fmemr": { need(2); rd = fr(indexOr(a, 0, () => null)); const q = memoryOperand(requireValue((indexOr(a, 1, () => null)), "a[1]"), l, xreg); ra = q[0]; im = q[1]; break; }
+      case "fmemw": { need(2); const q = memoryOperand(requireValue((indexOr(a, 0, () => null)), "a[0]"), l, xreg); ra = q[0]; im = q[1]; rd = fr(indexOr(a, 1, () => null)); break; }
     }
     this.put(word64(i.op, rd, ra, rb), l);
     if (im !== null) this.fx.push({ sec: this.sec.name, off: at + 8, type: i.form === "br" ? "rel64" : "abs64", x: expr(im), dot: { sec: this.sec.name, off: at }, loc: l });
@@ -357,7 +357,7 @@ export class Asm {
   }
 
   private symbolValue(name: string): number {
-    const symbol = fallbackValue(this.sy.get(name), () => null);
+    const symbol = mapOr(this.sy, name, () => null);
     return symbol ? symbol.val : 0;
   }
 
@@ -378,12 +378,12 @@ export class Asm {
   private calc(x: Exp, d: Dot, l: Line, seen = new Set<string>()): Lin {
     return x.eval(k => {
       if (k === ".") { const n = dotKey(this.dseq++); this.dots.set(n, d); return { n: 0n, t: new Map([[n, 1n]]) }; }
-      const q = (fallbackValue(this.eq.get(k), () => null));
+      const q = (mapOr(this.eq, k, () => null));
       if (q && seen.has(k)) throw new AsmErr(l, `cyclic .equ involving ${k}`);
       if (q) {
         const z = new Set(seen); z.add(k); return this.calc(q.x, { sec: q.sec, off: q.off }, q.loc, z);
       }
-      const n = fallbackValue(this.pre.defs.get(k), () => null); return n === null ? null : { n, t: new Map<string, bigint>() };
+      const n = mapOr(this.pre.defs, k, () => null); return n === null ? null : { n, t: new Map<string, bigint>() };
     });
   }
 
@@ -393,27 +393,27 @@ export class Asm {
     const bs = new Map<string, bigint>(), ex = new Map<string, bigint>();
     const rs: Array<{ name: string; sec: string; val: bigint; c: bigint; ext: boolean }> = [];
     for (const [name, c] of x.t) {
-      const d = (fallbackValue(this.dots.get(name), () => null)), s = d ? null : (fallbackValue(this.sy.get(name), () => null));
-      if (d) { n += BigInt(d.off) * c; bs.set(d.sec, (fallbackValue(bs.get(d.sec), () => 0n)) + c); rs.push({ name: "", sec: d.sec, val: BigInt(d.off), c, ext: false }); continue; }
+      const d = (mapOr(this.dots, name, () => null)), s = d ? null : (mapOr(this.sy, name, () => null));
+      if (d) { n += BigInt(d.off) * c; bs.set(d.sec, (mapOr(bs, d.sec, () => 0n)) + c); rs.push({ name: "", sec: d.sec, val: BigInt(d.off), c, ext: false }); continue; }
       if (s && this.defined.has(name) && s.sec === "ABS") { n += BigInt(s.val) * c; continue; }
       if (s && this.defined.has(name)) {
-        n += BigInt(s.val) * c; bs.set(s.sec, (fallbackValue(bs.get(s.sec), () => 0n)) + c); rs.push({ name, sec: s.sec, val: BigInt(s.val), c, ext: false });
+        n += BigInt(s.val) * c; bs.set(s.sec, (mapOr(bs, s.sec, () => 0n)) + c); rs.push({ name, sec: s.sec, val: BigInt(s.val), c, ext: false });
         continue;
       }
-      ex.set(name, (fallbackValue(ex.get(name), () => 0n)) + c); rs.push({ name, sec: "", val: 0n, c, ext: true });
+      ex.set(name, (mapOr(ex, name, () => 0n)) + c); rs.push({ name, sec: "", val: 0n, c, ext: true });
     }
     for (const [k, c] of [...bs]) if (!c) bs.delete(k);
     for (const [k, c] of [...ex]) if (!c) ex.delete(k);
     if (!bs.size && !ex.size) return { name: "", sec: "", val: n, ext: false };
     if (ex.size === 1 && !bs.size) {
-      const [name, c] = requireValue(fallbackValue([...ex][0], () => null), "[...ex][0]");
+      const [name, c] = requireValue(indexOr([...ex], 0, () => null), "[...ex][0]");
       this.checkCoefficient(c, l, "external symbol coefficient must be one");
       return { name, sec: "", val: n, ext: true };
     }
     if (!ex.size && bs.size === 1) {
-      const [sec, c] = requireValue(fallbackValue([...bs][0], () => null), "[...bs][0]");
+      const [sec, c] = requireValue(indexOr([...bs], 0, () => null), "[...bs][0]");
       this.checkCoefficient(c, l, "expression does not describe one address");
-      const q = fallbackValue(rs.find(z => !z.ext && z.sec === sec && z.name), () => requireValue((fallbackValue(rs.find(z => !z.ext && z.sec === sec), () => null)), "rs.find(z => !z.ext && z.sec === sec)"));
+      const q = findOr(rs, z => !z.ext && z.sec === sec && z.name, () => requireValue((findOr(rs, z => !z.ext && z.sec === sec, () => null)), "rs.find(z => !z.ext && z.sec === sec)"));
       return { name: q.name, sec, val: n, ext: false };
     }
     throw new AsmErr(l, "expression needs more than one relocation");
@@ -428,7 +428,7 @@ export class Asm {
   private abs(s: string, d: Dot, l: Line): number { const n = Number(this.big(s, d, l)); if (!Number.isSafeInteger(n)) throw new AsmErr(l, "integer is too large"); return n; }
 
   private patch(q: Fix, n: bigint): void {
-    const s = requireValue((fallbackValue(this.ss.get(q.sec), () => null)), "this.ss.get(q.sec)");
+    const s = requireValue((mapOr(this.ss, q.sec, () => null)), "this.ss.get(q.sec)");
     if (s.bss) throw new AsmErr(q.loc, "relocations cannot live in a nobits section");
     const z = q.type === "abs8" ? 1 : q.type === "abs16" ? 2 : q.type === "abs64" || q.type === "rel64" ? 8 : 4;
     const lo = -(1n << BigInt(z * 8 - 1)), hi = (1n << BigInt(z * 8)) - 1n;
@@ -443,11 +443,11 @@ export class Asm {
   }
 
   private doAlign(k: string, a: string, l: Line): void {
-    const p = parts(a), x = this.abs(fallbackValue(p[0], () => ""), this.dot(), l), n = k === ".p2align" ? 2 ** x : x;
+    const p = parts(a), x = this.abs(indexOr(p, 0, () => ""), this.dot(), l), n = k === ".p2align" ? 2 ** x : x;
     if (!n || n > 0x100000 || (n & (n - 1))) throw new AsmErr(l, "alignment must be a power of two up to 1 MiB");
-    const pad = align(this.at(), n) - this.at(), max = (fallbackValue(p[2], () => null)) ? this.abs(requireValue(fallbackValue(p[2], () => null), "maximum padding"), this.dot(), l) : -1;
+    const pad = align(this.at(), n) - this.at(), max = (indexOr(p, 2, () => null)) ? this.abs(requireValue(indexOr(p, 2, () => null), "maximum padding"), this.dot(), l) : -1;
     this.sec.align = Math.max(this.sec.align, n);
-    if (max < 0 || pad <= max) this.fill(pad, this.abs(fallbackValue(p[1], () => "0"), this.dot(), l), l);
+    if (max < 0 || pad <= max) this.fill(pad, this.abs(indexOr(p, 1, () => "0"), this.dot(), l), l);
   }
 
   private floats(a: string, n: number, l: Line): void {
@@ -470,17 +470,17 @@ export class Asm {
   }
 
   private equ(k: string, a: string, l: Line): void {
-    const p = parts(a); if (p.length !== 2 || !id(requireValue((fallbackValue(p[0], () => null)), "p[0]"))) throw new AsmErr(l, `bad ${k}`);
-    const name = requireValue((fallbackValue(p[0], () => null)), "p[0]");
+    const p = parts(a); if (p.length !== 2 || !id(requireValue((indexOr(p, 0, () => null)), "p[0]"))) throw new AsmErr(l, `bad ${k}`);
+    const name = requireValue((indexOr(p, 0, () => null)), "p[0]");
     if (k !== ".set" && (this.eq.has(name) || this.defined.has(name))) throw new AsmErr(l, `duplicate symbol ${name}`);
-    this.eq.set(name, { x: expr(requireValue((fallbackValue(p[1], () => null)), "p[1]")), sec: this.sec.name, off: this.at(), loc: l });
+    this.eq.set(name, { x: expr(requireValue((indexOr(p, 1, () => null)), "p[1]")), sec: this.sec.name, off: this.at(), loc: l });
   }
 
   private comm(k: string, a: string, l: Line): void {
-    const p = parts(a); if (p.length < 2 || !id(requireValue((fallbackValue(p[0], () => null)), "p[0]"))) throw new AsmErr(l, `bad ${k}`);
-    const n = this.abs(requireValue((fallbackValue(p[1], () => null)), "p[1]"), this.dot(), l), al = this.abs(fallbackValue(p[2], () => (this.arch === "thistle64" ? "8" : "4")), this.dot(), l), old = this.sec.name;
+    const p = parts(a); if (p.length < 2 || !id(requireValue((indexOr(p, 0, () => null)), "p[0]"))) throw new AsmErr(l, `bad ${k}`);
+    const n = this.abs(requireValue((indexOr(p, 1, () => null)), "p[1]"), this.dot(), l), al = this.abs(indexOr(p, 2, () => (this.arch === "thistle64" ? "8" : "4")), this.dot(), l), old = this.sec.name;
     this.setSec(".bss"); this.doAlign(".align", String(al), l);
-    const q = this.sym(requireValue((fallbackValue(p[0], () => null)), "p[0]")); if (this.defined.has(q.name)) throw new AsmErr(l, `duplicate symbol ${q.name}`);
+    const q = this.sym(requireValue((indexOr(p, 0, () => null)), "p[0]")); if (this.defined.has(q.name)) throw new AsmErr(l, `duplicate symbol ${q.name}`);
     this.defined.add(q.name); q.sec = ".bss"; q.val = this.at(); q.size = n; q.type = "object"; q.bind = k === ".comm" ? "global" : "local";
     this.fill(n, 0, l); this.setSec(old);
   }
@@ -499,30 +499,30 @@ export class Asm {
   }
 
   private type(a: string, l: Line): void {
-    const p = parts(a); if (p.length !== 2 || !id(requireValue((fallbackValue(p[0], () => null)), "p[0]"))) throw new AsmErr(l, "bad .type");
-    const t = requireValue((fallbackValue(p[1], () => null)), "p[1]").replace(/^[@%]/, "").toLowerCase(), m: Record<string, SType> = { function: "func", func: "func", object: "object", notype: "none" };
-    if (!(fallbackValue(m[t], () => null))) throw new AsmErr(l, `bad symbol type ${(fallbackValue(p[1], () => null))}`); this.sym(requireValue((fallbackValue(p[0], () => null)), "p[0]")).type = requireValue(fallbackValue(m[t], () => null), "m[t]");
+    const p = parts(a); if (p.length !== 2 || !id(requireValue((indexOr(p, 0, () => null)), "p[0]"))) throw new AsmErr(l, "bad .type");
+    const t = requireValue((indexOr(p, 1, () => null)), "p[1]").replace(/^[@%]/, "").toLowerCase(), m: Record<string, SType> = { function: "func", func: "func", object: "object", notype: "none" };
+    if (!(recordOr(m, t, () => null))) throw new AsmErr(l, `bad symbol type ${(indexOr(p, 1, () => null))}`); this.sym(requireValue((indexOr(p, 0, () => null)), "p[0]")).type = requireValue(recordOr(m, t, () => null), "m[t]");
   }
 
   private fileDir(a: string, l: Line): void {
     const m = /^(?:(\d+)\s+)?(.+)$/.exec(a); if (!m) throw new AsmErr(l, "bad .file");
-    const n = (fallbackValue(m[1], () => null)) ? Number(fallbackValue(m[1], () => NaN)) : this.files.size + 1; this.files.set(n, quote(requireValue((fallbackValue(m[2], () => null)), "m[2]")));
+    const n = (indexOr(m, 1, () => null)) ? Number(indexOr(m, 1, () => NaN)) : this.files.size + 1; this.files.set(n, quote(requireValue((indexOr(m, 2, () => null)), "m[2]")));
   }
 
   private locDir(a: string, l: Line): void {
-    const p = a.trim().split(/\s+/), fn = Number((fallbackValue(p[0], () => NaN))), ln = Number((fallbackValue(p[1], () => NaN))), col = Number(fallbackValue(p[2], () => 0));
-    const file = (fallbackValue(this.files.get(fn), () => null)); if (!file || !Number.isInteger(ln) || ln < 1 || !Number.isInteger(col) || col < 0) throw new AsmErr(l, "bad .loc");
+    const p = a.trim().split(/\s+/), fn = Number((indexOr(p, 0, () => NaN))), ln = Number((indexOr(p, 1, () => NaN))), col = Number(indexOr(p, 2, () => 0));
+    const file = (mapOr(this.files, fn, () => null)); if (!file || !Number.isInteger(ln) || ln < 1 || !Number.isInteger(col) || col < 0) throw new AsmErr(l, "bad .loc");
     this.dl = { file, line: ln, col };
   }
 
   private sym(name: string): Sym {
-    let q = (fallbackValue(this.sy.get(name), () => null));
+    let q = (mapOr(this.sy, name, () => null));
     if (!q) { q = { name, bind: "local", type: "none", vis: "default", sec: "", val: 0, size: 0 }; this.sy.set(name, q); }
     return q;
   }
 
   private setSec(name: string, flg: string | null = null, bss: boolean | null = null, remember = true): void {
-    let q = (fallbackValue(this.ss.get(name), () => null));
+    let q = (mapOr(this.ss, name, () => null));
     if (!q) { const [f, z] = secDef(name); q = { name, flg: flg ?? f, align: name === ".text" ? this.arch === "thistle64" ? I64_SZ : I_SZ : 1, b: [], size: 0, bss: bss ?? z }; this.ss.set(name, q); }
     if (flg !== null && q.flg !== flg) throw new Error(`section ${name} flags changed from ${q.flg} to ${flg}`);
     if (bss !== null && q.bss !== bss) throw new Error(`section ${name} type changed`);
@@ -560,13 +560,13 @@ const numericLabels = (ls: Line[]): Line[] => {
   const ds = new Map<string, Array<{ at: number; name: string }>>(), out = ls.map(x => ({ ...x }));
   let seq = 0;
   for (let i = 0; i < out.length; i++) {
-    requireValue((fallbackValue(out[i], () => null)), "out[i]").text = requireValue((fallbackValue(out[i], () => null)), "out[i]").text.replace(/(^|\s)([0-9]+):/g, (_m, p: string, n: string) => {
-      const name = `.Ln${n}$${seq++}`; const a: Array<{ at: number; name: string }> = fallbackValue(ds.get(n), (): Array<{ at: number; name: string }> => []); a.push({ at: i, name }); ds.set(n, a); return `${p}${name}:`;
+    requireValue((indexOr(out, i, () => null)), "out[i]").text = requireValue((indexOr(out, i, () => null)), "out[i]").text.replace(/(^|\s)([0-9]+):/g, (_m, p: string, n: string) => {
+      const name = `.Ln${n}$${seq++}`; const a: Array<{ at: number; name: string }> = mapOr(ds, n, (): Array<{ at: number; name: string }> => []); a.push({ at: i, name }); ds.set(n, a); return `${p}${name}:`;
     });
   }
-  for (let i = 0; i < out.length; i++) requireValue((fallbackValue(out[i], () => null)), "out[i]").text = requireValue((fallbackValue(out[i], () => null)), "out[i]").text.replace(/\b([0-9]+)([fb])\b/g, (_m, n: string, d: string) => {
-    const a: Array<{ at: number; name: string }> = fallbackValue(ds.get(n), (): Array<{ at: number; name: string }> => []), q = d === "b" ? (fallbackValue([...a].reverse().find(x => x.at <= i), () => null)) : (fallbackValue(a.find(x => x.at > i), () => null));
-    if (!q) throw new AsmErr(requireValue((fallbackValue(out[i], () => null)), "out[i]"), `numeric label ${n}${d} has no target`); return q.name;
+  for (let i = 0; i < out.length; i++) requireValue((indexOr(out, i, () => null)), "out[i]").text = requireValue((indexOr(out, i, () => null)), "out[i]").text.replace(/\b([0-9]+)([fb])\b/g, (_m, n: string, d: string) => {
+    const a: Array<{ at: number; name: string }> = mapOr(ds, n, (): Array<{ at: number; name: string }> => []), q = d === "b" ? (findOr([...a].reverse(), x => x.at <= i, () => null)) : (findOr(a, x => x.at > i, () => null));
+    if (!q) throw new AsmErr(requireValue((indexOr(out, i, () => null)), "out[i]"), `numeric label ${n}${d} has no target`); return q.name;
   });
   return out;
 };

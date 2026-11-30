@@ -1,4 +1,4 @@
-import { fallbackValue } from "./checked.js";
+import { fallbackValue, mapOr, indexOr } from "./checked.js";
 export const I64_SZ = 16;
 export const MEM64_SZ = 1024 * 1024 * 1024 * 1024;
 export const TEXT64_AT = 0x10000;
@@ -78,18 +78,18 @@ export const BY64_OP = new Map<number, Ins64>(INS64.map(x => [x.op, x]));
 const xa = new Map<string, number>([["fp", 29], ["sp", 30], ["lr", 31]]);
 
 export const xreg = (s: string): number | null => {
-  const k = s.trim().toLowerCase(), a = (fallbackValue(xa.get(k), () => null));
+  const k = s.trim().toLowerCase(), a = (mapOr(xa, k, () => null));
   if (a != null) return a;
   const m = /^[xr](\d+)$/.exec(k);
   if (!m) return null;
-  const n = Number((fallbackValue(m[1], () => NaN)));
+  const n = Number((indexOr(m, 1, () => NaN)));
   return n >= 0 && n < 32 ? n : null;
 };
 
 export const freg = (s: string): number | null => {
   const m = /^f(\d+)$/.exec(s.trim().toLowerCase());
   if (!m) return null;
-  const n = Number((fallbackValue(m[1], () => NaN)));
+  const n = Number((indexOr(m, 1, () => NaN)));
   return n >= 0 && n < 16 ? n : null;
 };
 
@@ -97,7 +97,7 @@ export const xname = (n: number): string => n === 29 ? "fp" : n === 30 ? "sp" : 
 export const fname = (n: number): string => `f${n}`;
 
 export const word64 = (op: Op64, ...operands: [] | [number] | [number, number] | [number, number, number] | [number, number, number, bigint]): Uint8Array => {
-  const d = fallbackValue(operands[0], () => 0), a = fallbackValue(operands[1], () => 0), b = fallbackValue(operands[2], () => 0), imm = fallbackValue(operands[3], () => 0n);
+  const d = indexOr(operands, 0, () => 0), a = indexOr(operands, 1, () => 0), b = indexOr(operands, 2, () => 0), imm = indexOr(operands, 3, () => 0n);
   const x = new Uint8Array(I64_SZ);
   x[0] = op; x[1] = d; x[2] = a; x[3] = b;
   new DataView(x.buffer).setBigInt64(8, BigInt.asIntN(64, imm), true);
@@ -129,7 +129,7 @@ const mem = (a: number, n: bigint): string => `[${xname(a)}${n < 0n ? " - " : n 
 const hx = (n: bigint): string => `0x${BigInt.asUintN(64, n).toString(16)}`;
 
 export const text64 = (x: Dec64, pc = 0n): string => {
-  const i = (fallbackValue(BY64_OP.get(x.op), () => null));
+  const i = (mapOr(BY64_OP, x.op, () => null));
   if (!i) return `.byte 0x${x.op.toString(16).padStart(2, "0")} ; bad opcode`;
   const n = i.name, d = xname(x.d), a = xname(x.a), b = xname(x.b), fd = fname(x.d), fa = fname(x.a), fb = fname(x.b);
   switch (i.form) {

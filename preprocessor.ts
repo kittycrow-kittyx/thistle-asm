@@ -1,6 +1,6 @@
 import { recover } from "./outcome.js";
 import type { Operations } from "./outcome.js";
-import { fallbackValue } from "./checked.js";
+import { fallbackValue, mapOr, indexOr, lastOr } from "./checked.js";
 import { requireValue } from "./checked.js";
 import { absolute, UnresolvedExpression } from "./expr.js";
 import { clean, parts, quote } from "./syn.js";
@@ -27,7 +27,7 @@ export class PreErr extends Error {
 }
 
 const currentCondition = (stack: Cond[], loc: Line, name: string): Cond => {
-  const top = (fallbackValue(stack.at(-1), () => null));
+  const top = (lastOr(stack, () => null));
   if (!top) throw new PreErr(loc, `${name} without .if`);
   return top;
 };
@@ -35,7 +35,7 @@ const currentCondition = (stack: Cond[], loc: Line, name: string): Cond => {
 const compareStrings = (directive: string, source: string, loc: Line): boolean => {
   const a = parts(source);
   if (a.length !== 2) throw new PreErr(loc, `.${directive} needs two strings`);
-  return (fallbackValue(a[0], () => null)) === (fallbackValue(a[1], () => null));
+  return (indexOr(a, 0, () => null)) === (indexOr(a, 1, () => null));
 };
 
 export class Pre {
@@ -69,7 +69,7 @@ export class Pre {
     const out: Line[] = [], cs: Cond[] = [];
     const active = (): boolean => cs.every(x => x.on);
     for (let i = 0; i < ls.length; i++) {
-      const l = requireValue((fallbackValue(ls[i], () => null)), "ls[i]"), s = clean(l.text);
+      const l = requireValue((indexOr(ls, i, () => null)), "ls[i]"), s = clean(l.text);
       if (!s) continue;
       if (this.conditional(s, cs, l)) continue;
 
@@ -90,7 +90,7 @@ export class Pre {
 
       out.push(...this.activeLine(s, l, dep));
     }
-    if (cs.length) throw new PreErr(fallbackValue(ls.at(-1), () => ({ text: "", file: "<input>", line: 1 })), "missing .endif");
+    if (cs.length) throw new PreErr(lastOr(ls, () => ({ text: "", file: "<input>", line: 1 })), "missing .endif");
     return out;
   }
 
@@ -100,14 +100,14 @@ export class Pre {
       return this.include(im, l, dep);
     }
     const dm = /^\.define\s+([A-Za-z_.$][\w.$]*)(?:\s+(.+))?$/i.exec(s);
-    if (dm) { this.defs.set(requireValue((fallbackValue(dm[1], () => null)), "dm[1]"), (fallbackValue(dm[2], () => null)) ? BigInt(this.abs(requireValue(fallbackValue(dm[2], () => null), "dm[2]"), l)) : 1n); return []; }
+    if (dm) { this.defs.set(requireValue((indexOr(dm, 1, () => null)), "dm[1]"), (indexOr(dm, 2, () => null)) ? BigInt(this.abs(requireValue(indexOr(dm, 2, () => null), "dm[2]"), l)) : 1n); return []; }
     const um = /^\.undef\s+([A-Za-z_.$][\w.$]*)$/i.exec(s);
-    if (um) { this.defs.delete(requireValue((fallbackValue(um[1], () => null)), "um[1]")); return []; }
+    if (um) { this.defs.delete(requireValue((indexOr(um, 1, () => null)), "um[1]")); return []; }
     const eq = /^\.(?:equ|set)\s+([A-Za-z_.$][\w.$]*)\s*,\s*(.+)$/i.exec(s);
     if (eq) this.recordEqu(eq, l);
 
     const call = /^([A-Za-z_.$][\w.$]*)(?:\s+(.*))?$/.exec(s);
-    const m = call ? (fallbackValue(this.mac.get(requireValue((fallbackValue(call[1], () => null)), "call[1]")), () => null)) : null;
+    const m = call ? (mapOr(this.mac, requireValue((indexOr(call, 1, () => null)), "call[1]"), () => null)) : null;
     if (call && m) {
       return this.expand(call, m, l, dep);
     }
@@ -120,14 +120,14 @@ export class Pre {
     const cm = /^\.(if|ifdef|ifndef|ifc|ifnc)\b\s*(.*)$/i.exec(s);
     if (cm) {
       const par = active();
-      const hit = par && this.cond(requireValue((fallbackValue(cm[1], () => null)), "cm[1]").toLowerCase(), requireValue((fallbackValue(cm[2], () => null)), "cm[2]"), l);
+      const hit = par && this.cond(requireValue((indexOr(cm, 1, () => null)), "cm[1]").toLowerCase(), requireValue((indexOr(cm, 2, () => null)), "cm[2]"), l);
       cs.push({ parent: par, hit, on: par && hit });
       return true;
     }
     const ei = /^\.(elseif|elif)\b\s*(.*)$/i.exec(s);
     if (ei) {
       const c = currentCondition(cs, l, ".elseif");
-      c.on = c.parent && !c.hit && this.cond("if", requireValue((fallbackValue(ei[2], () => null)), "ei[2]"), l); c.hit ||= c.on;
+      c.on = c.parent && !c.hit && this.cond("if", requireValue((indexOr(ei, 2, () => null)), "ei[2]"), l); c.hit ||= c.on;
       return true;
     }
     if (/^\.else\b/i.test(s)) {
@@ -141,12 +141,12 @@ export class Pre {
 
   private registerMacro(match: RegExpExecArray, body: Line[], loc: Line, active: boolean): void {
     if (!active) return;
-    this.mac.set(requireValue((fallbackValue(match[1], () => null)), "macro name"), { p: this.params(fallbackValue(match[2], () => ""), loc), body });
+    this.mac.set(requireValue((indexOr(match, 1, () => null)), "macro name"), { p: this.params(indexOr(match, 2, () => ""), loc), body });
   }
 
   private repeat(match: RegExpExecArray, body: Line[], loc: Line, depth: number, active: boolean): Line[] {
     if (!active) return [];
-    const n = this.abs(requireValue((fallbackValue(match[1], () => null)), "repeat count"), loc);
+    const n = this.abs(requireValue((indexOr(match, 1, () => null)), "repeat count"), loc);
     if (n < 0 || n > 1_000_000) throw new PreErr(loc, "bad .rept count");
     const out: Line[] = [];
     for (let i = 0; i < n; i++) out.push(...this.walk(body.map(x => ({ ...x, text: x.text.replace(/\\@/g, String(this.seq++)) })), depth));
@@ -156,7 +156,7 @@ export class Pre {
   private include(match: RegExpExecArray, l: Line, dep: number): Line[] {
     if (!this.inc) throw new PreErr(l, ".include has no resolver");
     const resolver = this.inc;
-    const name = recover(this.operations, () => quote(requireValue(fallbackValue(match[1], () => null), "include name")),
+    const name = recover(this.operations, () => quote(requireValue(indexOr(match, 1, () => null), "include name")),
       error => { throw new PreErr(l, error.message); });
     const q = recover(this.operations, () => resolver(name, l.file),
       error => { throw new PreErr(l, error.message); });
@@ -164,13 +164,11 @@ export class Pre {
   }
 
   private recordEqu(match: RegExpExecArray, loc: Line): void {
-    const name = requireValue(fallbackValue(match[1], () => null), "definition name");
-    const source = requireValue(fallbackValue(match[2], () => null), "definition expression");
-    const result = this.operations.attempt(() => absolute(source, key => fallbackValue(this.defs.get(key), () => null)));
-    if (!result.ok) {
-      if (result.error instanceof UnresolvedExpression) return;
-      throw new PreErr(loc, result.error.message);
-    }
+    const name = requireValue(indexOr(match, 1, () => null), "definition name");
+    const source = requireValue(indexOr(match, 2, () => null), "definition expression");
+    const result = this.operations.attempt(() => absolute(source, key => mapOr(this.defs, key, () => null)));
+    if (!result.ok && result.error instanceof UnresolvedExpression) return;
+    if (!result.ok) throw new PreErr(loc, result.error.message);
     const number = Number(result.value);
     if (!Number.isSafeInteger(number)) throw new PreErr(loc, "expression exceeds the safe integer range");
     this.defs.set(name, BigInt(number));
@@ -178,15 +176,15 @@ export class Pre {
 
   private expand(call: RegExpExecArray, m: Mac, l: Line, dep: number): Line[] {
     if (++this.made > 1_000_000) throw new PreErr(l, "macro expansion is too large");
-    const av = parts(fallbackValue(call[2], () => "")), vs = new Map<string, string>();
+    const av = parts(indexOr(call, 2, () => "")), vs = new Map<string, string>();
     let ai = 0;
     for (let pi = 0; pi < m.p.length; pi++) {
-      const p = requireValue((fallbackValue(m.p[pi], () => null)), "m.p[pi]");
-      const v = p.rest ? av.slice(ai).join(", ") : fallbackValue(av[ai++], () => p.def);
-      if (!v && !p.def && !p.rest) throw new PreErr(l, `macro ${(fallbackValue(call[1], () => null))} needs argument ${p.name}`);
+      const p = requireValue((indexOr(m.p, pi, () => null)), "m.p[pi]");
+      const v = p.rest ? av.slice(ai).join(", ") : indexOr(av, ai++, () => p.def);
+      if (!v && !p.def && !p.rest) throw new PreErr(l, `macro ${(indexOr(call, 1, () => null))} needs argument ${p.name}`);
       vs.set(p.name, v); vs.set(String(pi + 1), v);
     }
-    if (ai < av.length && !m.p.some(x => x.rest)) throw new PreErr(l, `too many arguments for macro ${(fallbackValue(call[1], () => null))}`);
+    if (ai < av.length && !m.p.some(x => x.rest)) throw new PreErr(l, `too many arguments for macro ${(indexOr(call, 1, () => null))}`);
     const id = String(this.seq++);
     const body = m.body.map(x => ({ ...x, file: l.file, line: l.line, text: this.sub(x.text, vs, id) }));
     return this.walk(body, dep);
@@ -195,11 +193,11 @@ export class Pre {
   private grab(ls: Line[], at: number, open: RegExp, shut: RegExp, loc: Line): [Line[], number] {
     let dep = 1;
     for (let i = at; i < ls.length; i++) {
-      const s = clean(requireValue((fallbackValue(ls[i], () => null)), "ls[i]").text);
+      const s = clean(requireValue((indexOr(ls, i, () => null)), "ls[i]").text);
       if (open.test(s)) dep++;
       if (shut.test(s) && --dep === 0) return [ls.slice(at, i), i];
     }
-    throw new PreErr(loc, `unterminated ${fallbackValue(clean(loc.text).split(/\s/)[0], () => "")}`);
+    throw new PreErr(loc, `unterminated ${indexOr(clean(loc.text).split(/\s/), 0, () => "")}`);
   }
 
   private params(s: string, l: Line): Param[] {
@@ -207,13 +205,13 @@ export class Pre {
     return parts(s).map(x => {
       const m = /^([A-Za-z_.$][\w.$]*)(?::(vararg))?(?:=(.*))?$/.exec(x);
       if (!m) throw new PreErr(l, `bad macro parameter '${x}'`);
-      return { name: requireValue((fallbackValue(m[1], () => null)), "m[1]"), rest: !!(fallbackValue(m[2], () => null)), def: fallbackValue(m[3], () => "") };
+      return { name: requireValue((indexOr(m, 1, () => null)), "m[1]"), rest: !!(indexOr(m, 2, () => null)), def: indexOr(m, 3, () => "") };
     });
   }
 
   private sub(s: string, v: Map<string, string>, id: string): string {
     let out = s.replace(/\\@/g, id);
-    out = out.replace(/\\([A-Za-z_.$][\w.$]*|\d+)/g, (m, k: string) => v.has(k) ? requireValue((fallbackValue(v.get(k), () => null)), "v.get(k)") : m);
+    out = out.replace(/\\([A-Za-z_.$][\w.$]*|\d+)/g, (m, k: string) => v.has(k) ? requireValue((mapOr(v, k, () => null)), "v.get(k)") : m);
     return out.replace(/\\\(\)/g, "");
   }
 
@@ -230,7 +228,7 @@ export class Pre {
 
   private abs(s: string, l: Line): number {
     return recover(this.operations, () => {
-      const n = absolute(s, key => fallbackValue(this.defs.get(key), () => null));
+      const n = absolute(s, key => mapOr(this.defs, key, () => null));
       const z = Number(n);
       if (!Number.isSafeInteger(z)) throw new Error("expression exceeds the safe integer range");
       return z;
