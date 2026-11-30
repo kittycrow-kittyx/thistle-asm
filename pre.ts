@@ -1,12 +1,22 @@
 import { Pre as PortablePre } from "./preprocessor.js";
-import type { IncFn } from "./preprocessor.js";
+import type { IncFn, Line } from "./preprocessor.js";
 import { JavaScriptOperations } from "./host-outcome.js";
 export { PreErr } from "./preprocessor.js";
 export type { Line, Inc, IncFn } from "./preprocessor.js";
 
-/** Hosted constructor preserving the public synchronous preprocessor API. */
-export class Pre extends PortablePre {
+/** Hosted entry point supplying JavaScript operations to one portable preprocessor. */
+export class Pre {
+  private readonly portable: PortablePre;
+  readonly defs: PortablePre["defs"];
+  readonly mac: PortablePre["mac"];
+
   constructor(inc: IncFn | null = null, defs: Record<string, bigint | number | string> = {}) {
-    super(new JavaScriptOperations(), inc, defs);
+    this.portable = new PortablePre(new JavaScriptOperations(), inc, defs);
+    this.defs = this.portable.defs;
+    this.mac = this.portable.mac;
+  }
+
+  run(src: string, file = "<stdin>"): Line[] {
+    return this.portable.run(src, file);
   }
 }
