@@ -22,6 +22,22 @@ test("host outcomes preserve errors and invoke failure handlers once", () => {
   }
 });
 
+test("kernel host mode preserves foreign causes and error identity", () => {
+  const host = new JavaScriptOperations("kernel");
+  const original = new Error("denied");
+  const failure = host.attempt(() => { throw original; });
+  assert.equal(failure.ok, false);
+  if (!failure.ok) assert.equal(failure.error, original);
+  for (const value of ["stopped", 42, false, null]) {
+    const result = host.attempt(() => { throw value; });
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.error.message, typeof value === "string" ? value : "non-Error host failure");
+      assert.equal(result.error.cause, value);
+    }
+  }
+});
+
 test("assembler failures retain source locations and only unresolved definitions defer", () => {
   assert.throws(() => new Pre().run(".equ bad, 1 / 0", "bad.tas"),
     error => error instanceof PreErr && error.message === "bad.tas:1: division by zero");
