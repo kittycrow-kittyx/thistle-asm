@@ -6,7 +6,10 @@ export class JavaScriptOperations implements Operations {
   attempt<T>(operation: () => T): Outcome<T> {
     try { return { ok: true, value: operation() }; }
     catch (reason) {
-      const error = reason instanceof Error ? reason : new Error(this.foreignMessage === "kernel" && typeof reason !== "string" ? "non-Error host failure" : String(reason), { cause: reason });
+      if (reason instanceof Error) return { ok: false, error: reason };
+      // The JS host may throw an arbitrary value. Preserve its original cause while returning only Error.
+      //@cg-expect-error
+      const error = new Error(this.foreignMessage === "kernel" && typeof reason !== "string" ? "non-Error host failure" : String(reason), { cause: reason });
       return { ok: false, error };
     }
   }

@@ -97,7 +97,7 @@ export const xname = (n: number): string => n === 29 ? "fp" : n === 30 ? "sp" : 
 export const fname = (n: number): string => `f${n}`;
 
 export const word64 = (op: Op64, ...operands: [] | [number] | [number, number] | [number, number, number] | [number, number, number, bigint]): Uint8Array => {
-  const d = indexOr(operands, 0, () => 0), a = indexOr(operands, 1, () => 0), b = indexOr(operands, 2, () => 0), imm = indexOr(operands, 3, () => 0n);
+  const d = Number(indexOr(operands, 0, () => 0)), a = Number(indexOr(operands, 1, () => 0)), b = Number(indexOr(operands, 2, () => 0)), imm = BigInt(indexOr(operands, 3, () => 0n));
   const x = new Uint8Array(I64_SZ);
   x[0] = op; x[1] = d; x[2] = a; x[3] = b;
   new DataView(x.buffer).setBigInt64(8, BigInt.asIntN(64, imm), true);

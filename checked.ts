@@ -31,7 +31,7 @@ export function recordOr<T, F>(values: Readonly<Record<string, T>>, key: string,
 }
 
 /** Find one matching element without exposing the missing-result sentinel. */
-export function findOr<T, F>(values: readonly T[], predicate: (value: T, index: number, array: readonly T[]) => boolean, fallback: () => F): NonNullable<T> | F {
+export function findOr<T, P, F>(values: readonly T[], predicate: (value: T, index: number, array: readonly T[]) => P, fallback: () => F): NonNullable<T> | F {
   // Array.find returns undefined for a miss; fallbackValue immediately checks the result.
   //@cg-expect-error
   return fallbackValue(values.find(predicate), fallback);
