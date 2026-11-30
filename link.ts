@@ -1,3 +1,4 @@
+import { fallbackValue, mapOr, findOr, indexOr } from "./checked.js";
 import { requireValue } from "./checked.js";
 import { MEM_SZ, TEXT_AT } from "./isa.js";
 import { MEM64_SZ, TEXT64_AT } from "./isa64.js";
@@ -32,7 +33,7 @@ const layoutSections = (objs: Obj[], opt: LinkOpt, machine: Obj["machine"]) => {
   const all = [...new Set(objs.flatMap(o => o.sec.map(s => s.name)))].sort((a, b) => rank(a) - rank(b) || (rank(a) < order.length ? 0 : a.localeCompare(b)));
   for (const name of all) {
     const xs = objs.flatMap(o => o.sec.filter(s => s.name === name));
-    const flg = requireValue(xs[0] ?? null, "section flags").flg;
+    const flg = requireValue(indexOr(xs, 0, () => null), "section flags").flg;
     if (xs.some(s => s.flg !== flg)) throw new LinkErr(`section ${name} has incompatible flags`);
     const s: Sec = { name, flg, align: Math.max(...xs.map(x => x.align)), data: new Uint8Array(), size: 0, addr: 0 };
     out.set(name, s); seq.push(name);
@@ -40,7 +41,7 @@ const layoutSections = (objs: Obj[], opt: LinkOpt, machine: Obj["machine"]) => {
   for (const o of objs) {
     const m = new Map<string, Part>(); ps.set(o, m);
     for (const s of o.sec) {
-      const z = requireValue((out.get(s.name) ?? null), "out.get(s.name)"); z.size = align(z.size, s.align); m.set(s.name, { out: z, off: z.size }); z.size += s.size;
+      const z = requireValue((mapOr(out, s.name, () => null)), "out.get(s.name)"); z.size = align(z.size, s.align); m.set(s.name, { out: z, off: z.size }); z.size += s.size;
     }
   }
   for (const z of out.values()) {
@@ -48,13 +49,13 @@ const layoutSections = (objs: Obj[], opt: LinkOpt, machine: Obj["machine"]) => {
     z.data = has ? new Uint8Array(z.size) : new Uint8Array();
   }
   for (const o of objs) for (const s of o.sec) {
-    const p = requireValue((requireValue((ps.get(o) ?? null), "ps.get(o)").get(s.name) ?? null), "ps.get(o)!.get(s.name)");
+    const p = requireValue((mapOr(requireValue((mapOr(ps, o, () => null)), "ps.get(o)"), s.name, () => null)), "ps.get(o)!.get(s.name)");
     if (s.data.length) p.out.data.set(s.data, p.off);
   }
   const textAt = machine === "thistle64" ? TEXT64_AT : TEXT_AT;
   let pc = opt.base ?? textAt;
   if (!Number.isSafeInteger(pc) || pc < textAt || pc > Number.MAX_SAFE_INTEGER / 2) throw new LinkErr(`image base must be at least 0x${hex(textAt)} and a safe host integer`);
-  for (const name of seq) { const s = requireValue((out.get(name) ?? null), "out.get(name)"); pc = align(pc, Math.max(0x1000, s.align)); s.addr = pc; pc += s.size; }
+  for (const name of seq) { const s = requireValue((mapOr(out, name, () => null)), "out.get(name)"); pc = align(pc, Math.max(0x1000, s.align)); s.addr = pc; pc += s.size; }
   const mem = opt.mem ?? (machine === "thistle64" ? MEM64_SZ : MEM_SZ);
   const max = machine === "thistle64" ? Number.MAX_SAFE_INTEGER : 256 * 1024 * 1024;
   if (!Number.isSafeInteger(mem) || mem < 1024 * 1024 || mem > max || pc + 65536 >= mem) throw new LinkErr("linked image does not fit executable memory");
@@ -64,7 +65,7 @@ const layoutSections = (objs: Obj[], opt: LinkOpt, machine: Obj["machine"]) => {
 const localEntry = (objs: Obj[], ent: string, addr: (o: Obj, s: Sym) => number): number => {
   const q = objs.flatMap(o => o.sym.filter(s => s.name === ent && s.sec).map(s => [o, s] as const));
   if (q.length !== 1) throw new LinkErr(`entry symbol ${ent} is ${q.length ? "ambiguous" : "undefined"}`);
-  const [o, s] = requireValue((q[0] ?? null), "entry symbol");
+  const [o, s] = requireValue((indexOr(q, 0, () => null)), "entry symbol");
   return addr(o, s);
 };
 
@@ -72,30 +73,30 @@ export class Link {
   /** Resolve relocations after assigning section addresses; reject ambiguous entries and out-of-range relocations. */
   run(objs: Obj[], opt: LinkOpt = { entry: null, base: null, mem: null, names: null }): LinkOut {
     if (!objs.length) throw new LinkErr("no input objects");
-    const machine = requireValue((objs[0] ?? null), "objs[0]").machine;
+    const machine = requireValue((indexOr(objs, 0, () => null)), "objs[0]").machine;
     if (objs.some(x => x.machine !== machine)) throw new LinkErr("cannot link thistle32 and thistle64 objects together");
-    const names = objs.map((_x, i) => (opt.names ?? [])[i] ?? `obj${i}`);
+    const names = objs.map((_x, i) => indexOr((fallbackValue(opt.names, () => [])), i, () => `obj${i}`));
     const { ps, out, seq, mem } = layoutSections(objs, opt, machine);
 
     const gs = this.globals(objs, names), addr = (o: Obj, s: Sym): number => {
       if (s.sec === "ABS") return s.val;
-      const p = (requireValue((ps.get(o) ?? null), "ps.get(o)").get(s.sec) ?? null); if (!p) throw new LinkErr(`${(names[objs.indexOf(o)] ?? null)}: symbol ${s.name} names missing section ${s.sec}`);
-      if (s.val > requireValue((o.sec.find(x => x.name === s.sec) ?? null), "o.sec.find(x => x.name === s.sec)").size) throw new LinkErr(`${s.name} lies outside section ${s.sec}`);
+      const p = (mapOr(requireValue((mapOr(ps, o, () => null)), "ps.get(o)"), s.sec, () => null)); if (!p) throw new LinkErr(`${(indexOr(names, objs.indexOf(o), () => null))}: symbol ${s.name} names missing section ${s.sec}`);
+      if (s.val > requireValue((findOr(o.sec, x => x.name === s.sec, () => null)), "o.sec.find(x => x.name === s.sec)").size) throw new LinkErr(`${s.name} lies outside section ${s.sec}`);
       return p.out.addr + p.off + s.val;
     };
     const find = (o: Obj, name: string): [number, Sym | null] => {
-      const l = (o.sym.find(s => s.name === name && s.sec) ?? null);
+      const l = (findOr(o.sym, s => s.name === name && s.sec, () => null));
       if (l) return [addr(o, l), l];
-      const g = (gs.get(name) ?? null);
+      const g = (mapOr(gs, name, () => null));
       if (g) return [addr(g.obj, g.sym), g.sym];
-      const w = (o.sym.find(s => s.name === name && s.bind === "weak") ?? null);
+      const w = (findOr(o.sym, s => s.name === name && s.bind === "weak", () => null));
       if (w) return [0, w];
       throw new LinkErr(`undefined symbol ${name}`);
     };
     for (const o of objs) for (const r of o.rel) {
-      const p = (requireValue((ps.get(o) ?? null), "ps.get(o)").get(r.sec) ?? null); if (!p) throw new LinkErr(`relocation names missing section ${r.sec}`);
+      const p = (mapOr(requireValue((mapOr(ps, o, () => null)), "ps.get(o)"), r.sec, () => null)); if (!p) throw new LinkErr(`relocation names missing section ${r.sec}`);
       if (!p.out.data.length) throw new LinkErr(`relocation in nobits section ${r.sec}`);
-      const src = requireValue((o.sec.find(s => s.name === r.sec) ?? null), "o.sec.find(s => s.name === r.sec)");
+      const src = requireValue((findOr(o.sec, s => s.name === r.sec, () => null)), "o.sec.find(s => s.name === r.sec)");
       const z = r.type === "abs8" ? 1 : r.type === "abs16" ? 2 : r.type === "abs64" || r.type === "rel64" ? 8 : 4;
       if (r.off + z > src.data.length) throw new LinkErr(`relocation exceeds section ${r.sec}`);
       const [sa] = find(o, r.sym), place = p.out.addr + p.off + r.off;
@@ -105,23 +106,23 @@ export class Link {
 
     const ent = opt.entry ?? "_start";
     let ep: number;
-    const eg = (gs.get(ent) ?? null);
+    const eg = (mapOr(gs, ent, () => null));
     if (eg) ep = addr(eg.obj, eg.sym);
     else ep = localEntry(objs, ent, addr);
-    const text = ([...out.values()].find(s => ep >= s.addr && ep < s.addr + s.size) ?? null);
+    const text = (findOr([...out.values()], s => ep >= s.addr && ep < s.addr + s.size, () => null));
     if (!text || !text.flg.includes("x")) throw new LinkErr(`entry ${ent} is not in an executable section`);
 
-    const exe = new Exe(machine); exe.entry = ep; exe.mem = mem; exe.sec.push(...seq.map(x => requireValue((out.get(x) ?? null), "out.get(x)")));
+    const exe = new Exe(machine); exe.entry = ep; exe.mem = mem; exe.sec.push(...seq.map(x => requireValue((mapOr(out, x, () => null)), "out.get(x)")));
     for (let oi = 0; oi < objs.length; oi++) {
-      const o = requireValue((objs[oi] ?? null), "objs[oi]");
+      const o = requireValue((indexOr(objs, oi, () => null)), "objs[oi]");
       for (const s of o.sym) if (s.sec) {
         const val = addr(o, s);
         exe.sym.push({ ...s, val });
       }
       for (const d of o.dbg) {
-        const p = (requireValue((ps.get(o) ?? null), "ps.get(o)").get(d.sec) ?? null); if (p) exe.dbg.push({ ...d, off: p.off + d.off });
+        const p = (mapOr(requireValue((mapOr(ps, o, () => null)), "ps.get(o)"), d.sec, () => null)); if (p) exe.dbg.push({ ...d, off: p.off + d.off });
       }
-      exe.ident.push(...o.ident.map(x => `${(names[oi] ?? null)}: ${x}`));
+      exe.ident.push(...o.ident.map(x => `${(indexOr(names, oi, () => null))}: ${x}`));
     }
     const rows = ["Thistle link map", `entry ${ent} 0x${hex(ep)}`, `memory 0x${hex(mem)}`, "", "Sections:"];
     for (const s of exe.sec) rows.push(`0x${hex(s.addr)} 0x${hex(s.size)} ${s.flg.padEnd(3)} ${s.name}`);
@@ -132,11 +133,11 @@ export class Link {
 
   private globals(objs: Obj[], names: string[]): Map<string, GSym> {
     const out = new Map<string, GSym>();
-    for (let oi = 0; oi < objs.length; oi++) for (const s of requireValue((objs[oi] ?? null), "objs[oi]").sym) {
+    for (let oi = 0; oi < objs.length; oi++) for (const s of requireValue((indexOr(objs, oi, () => null)), "objs[oi]").sym) {
       if (!s.sec || s.bind === "local") continue;
-      const old = (out.get(s.name) ?? null), weak = s.bind === "weak";
-      if (!old || old.weak && !weak) { out.set(s.name, { obj: requireValue((objs[oi] ?? null), "objs[oi]"), sym: s, weak }); continue; }
-      if (!weak && !old.weak) throw new LinkErr(`multiple definition of ${s.name} (${(names[objs.indexOf(old.obj)] ?? null)} and ${(names[oi] ?? null)})`);
+      const old = (mapOr(out, s.name, () => null)), weak = s.bind === "weak";
+      if (!old || old.weak && !weak) { out.set(s.name, { obj: requireValue((indexOr(objs, oi, () => null)), "objs[oi]"), sym: s, weak }); continue; }
+      if (!weak && !old.weak) throw new LinkErr(`multiple definition of ${s.name} (${(indexOr(names, objs.indexOf(old.obj), () => null))} and ${(indexOr(names, oi, () => null))})`);
     }
     return out;
   }

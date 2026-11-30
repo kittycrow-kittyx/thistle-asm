@@ -1,4 +1,8 @@
+import { fallbackValue, codePointOr, recordOr, indexOr, mapOr } from "./checked.js";
 import { requireValue } from "./checked.js";
+/** An expression still depends on a symbol that the assembler must resolve. */
+export class UnresolvedExpression extends Error {}
+
 export interface Lin {
   n: bigint;
   t: Map<string, bigint>;
@@ -10,14 +14,14 @@ const term = (s: string): Lin => ({ n: 0n, t: new Map([[s, 1n]]) });
 const add = (a: Lin, b: Lin, k = 1n): Lin => {
   const z: Lin = { n: a.n + b.n * k, t: new Map(a.t) };
   for (const [s, n] of b.t) {
-    const x = (z.t.get(s) ?? 0n) + n * k;
+    const x = (mapOr(z.t, s, () => 0n)) + n * k;
     if (x) z.t.set(s, x); else z.t.delete(s);
   }
   return z;
 };
 
 const abs = (a: Lin, op: string): bigint => {
-  if (a.t.size) throw new Error(`${op} needs an absolute expression`);
+  if (a.t.size) throw new UnresolvedExpression(`${op} needs an absolute expression`);
   return a.n;
 };
 
@@ -32,7 +36,7 @@ class NumExp extends Exp {
 
 class SymExp extends Exp {
   constructor(private readonly s: string) { super(); }
-  override eval(get: (s: string) => Lin | null): Lin { return get(this.s) ?? term(this.s); }
+  override eval(get: (s: string) => Lin | null): Lin { return fallbackValue(get(this.s), () => term(this.s)); }
 }
 
 class UniExp extends Exp {
@@ -83,7 +87,7 @@ const esc = (s: string): string => {
   if (s.charAt(0) !== "\\") return s;
   const m: Record<string, string> = { "\\": "\\", "'": "'", "\"": "\"", n: "\n", r: "\r", t: "\t", "0": "\0" };
   if (s.charAt(1) === "x") return String.fromCharCode(Number.parseInt(s.slice(2), 16));
-  return m[s[1] ?? ""] ?? s.slice(1);
+  return recordOr(m, indexOr(s, 1, () => ""), () => s.slice(1));
 };
 
 class Lex {
@@ -91,7 +95,7 @@ class Lex {
   constructor(private readonly s: string) {}
 
   next(): Tok {
-    while (/\s/.test(this.s[this.at] ?? "")) this.at++;
+    while (/\s/.test(indexOr(this.s, this.at, () => ""))) this.at++;
     if (this.at >= this.s.length) return { k: "e", s: "" };
     const q = this.s.slice(this.at);
     const n = /^(?:0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+|[0-9]+)/.exec(q);
@@ -109,7 +113,7 @@ class Lex {
     const m = /^'(\\(?:x[0-9a-fA-F]{2}|.)|[^'\\])'/.exec(q);
     if (!m) throw new Error("bad character literal");
     this.at += m[0].length;
-    return { k: "n", s: String(esc(requireValue((m[1] ?? null), "m[1]")).codePointAt(0) ?? 0) };
+    return { k: "n", s: String(codePointOr(esc(requireValue((indexOr(m, 1, () => null)), "m[1]")), 0, () => 0)) };
   }
 }
 
@@ -127,8 +131,8 @@ class Parser {
 
   private bin(p: number): Exp {
     let a = this.unary();
-    while (this.t.k === "op" && (prec[this.t.s] ?? 0) >= p) {
-      const op = this.t.s, q = requireValue((prec[op] ?? null), "prec[op]");
+    while (this.t.k === "op" && (recordOr(prec, this.t.s, () => 0)) >= p) {
+      const op = this.t.s, q = requireValue((recordOr(prec, op, () => null)), "prec[op]");
       this.t = this.l.next();
       a = new BinExp(op, a, this.bin(q + 1));
     }
@@ -160,6 +164,6 @@ class Parser {
 export const expr = (s: string): Exp => new Parser(new Lex(s.trim())).parse();
 export const absolute = (s: string, get: (k: string) => bigint | null = () => null): bigint => {
   const x = expr(s).eval(k => { const n = get(k); return n === null ? null : val(n); });
-  if (x.t.size) throw new Error(`unresolved symbol ${[...x.t.keys()][0] ?? ""}`);
+  if (x.t.size) throw new UnresolvedExpression(`unresolved symbol ${indexOr([...x.t.keys()], 0, () => "")}`);
   return x.n;
 };

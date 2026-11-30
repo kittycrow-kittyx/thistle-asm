@@ -29,4 +29,9 @@ jobs:
         run: bun run guards
 
       - name: Type-check assembler
+        if: ${{ success() || failure() }}
         run: bun run check
+
+      - name: Test host outcomes and assembler diagnostics
+        if: ${{ success() || failure() }}
+        run: bun test test/outcome.test.ts
