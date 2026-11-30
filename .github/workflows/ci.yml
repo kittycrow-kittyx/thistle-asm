@@ -30,3 +30,6 @@ jobs:
 
       - name: Type-check assembler
         run: bun run check
+
+      - name: Test host outcomes and assembler diagnostics
+        run: bun test test/outcome.test.ts

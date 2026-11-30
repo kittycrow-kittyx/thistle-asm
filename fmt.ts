@@ -1,3 +1,4 @@
+import { fallbackValue } from "./checked.js";
 import { enc, dec } from "./codec.js";
 
 export type Bind = "local" | "global" | "weak";
@@ -128,7 +129,7 @@ class JsonReader {
     if (!match) throw new Error("invalid JSON string");
     this.at += match[0].length;
     const escapes: Record<string, string> = { '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
-    return (match[1] ?? "").replace(/\\(u[0-9a-fA-F]{4}|["\\/bfnrt])/g, (_match: string, code: string) => code.startsWith("u") ? String.fromCharCode(Number.parseInt(code.slice(1), 16)) : escapes[code] ?? "");
+    return (fallbackValue(match[1], () => "")).replace(/\\(u[0-9a-fA-F]{4}|["\\/bfnrt])/g, (_match: string, code: string) => code.startsWith("u") ? String.fromCharCode(Number.parseInt(code.slice(1), 16)) : fallbackValue(escapes[code], () => ""));
   }
   private object(): JsonObject {
     const value: JsonObject = {};
@@ -188,24 +189,24 @@ const str = (x: JsonValue, k: string): string => {
 
 const readRelocations = (x: Obj, rel: JsonValue[]): void => {
   for (const q0 of rel) {
-    const q = rec(q0), type = str(q.type ?? null, "relocation type");
+    const q = rec(q0), type = str(fallbackValue(q.type, () => null), "relocation type");
     if (type !== "abs8" && type !== "abs16" && type !== "abs32" && type !== "abs64" && type !== "rel32" && type !== "rel64") throw new Error("bad relocation type");
-    const add = q.add ?? null;
+    const add = fallbackValue(q.add, () => null);
     if (typeof add !== "number" || !Number.isSafeInteger(add)) throw new Error("bad relocation addend");
-    x.rel.push({ sec: str(q.sec ?? null, "relocation section"), off: num(q.off ?? null, "relocation offset"), type, sym: str(q.sym ?? null, "relocation symbol"), add });
+    x.rel.push({ sec: str(fallbackValue(q.sec, () => null), "relocation section"), off: num(fallbackValue(q.off, () => null), "relocation offset"), type, sym: str(fallbackValue(q.sym, () => null), "relocation symbol"), add });
   }
 };
 
 const readExecutable = (x: Exe, m: JsonObject): void => {
-  x.entry = num(m.entry ?? null, "entry address");
-  x.mem = num(m.mem ?? null, "memory size");
-  const isa = m.isa ?? "thistle";
+  x.entry = num(fallbackValue(m.entry, () => null), "entry address");
+  x.mem = num(fallbackValue(m.mem, () => null), "memory size");
+  const isa = fallbackValue(m.isa, () => "thistle");
   if (isa !== "thistle" && isa !== "rv64gc") throw new Error("bad instruction set in Thistle binary");
   if (isa === "rv64gc" && x.machine !== "thistle64") throw new Error("rv64gc needs the thistle64 ABI");
   x.isa = isa;
-  x.phdr = !Object.hasOwn(m, "phdr") ? 0 : num(m.phdr ?? null, "program header address");
-  x.phent = !Object.hasOwn(m, "phent") ? 0 : num(m.phent ?? null, "program header size");
-  x.phnum = !Object.hasOwn(m, "phnum") ? 0 : num(m.phnum ?? null, "program header count");
+  x.phdr = !Object.hasOwn(m, "phdr") ? 0 : num(fallbackValue(m.phdr, () => null), "program header address");
+  x.phent = !Object.hasOwn(m, "phent") ? 0 : num(fallbackValue(m.phent, () => null), "program header size");
+  x.phnum = !Object.hasOwn(m, "phnum") ? 0 : num(fallbackValue(m.phnum, () => null), "program header count");
 };
 
 const pack = (x: Obj | Exe): Uint8Array => {
@@ -243,26 +244,26 @@ const unpack = (b: Uint8Array): Obj | Exe => {
     if (16 + hn + pn !== b.length) throw new Error("bad Thistle binary length");
     if (v.getUint32(12, true) !== hash(b.subarray(16))) throw new Error("Thistle binary checksum mismatch");
     const m = rec(new JsonReader(dec(b.subarray(16, 16 + hn))).parse());
-    if ((m.machine ?? null) !== x.machine || (m.ver ?? null) !== x.ver) throw new Error("Thistle magic, machine and version disagree");
-    const sections = m.sec ?? null, symbols = m.sym ?? null, relocations = m.rel ?? null, debug = m.dbg ?? null, identities = m.ident ?? null;
+    if ((fallbackValue(m.machine, () => null)) !== x.machine || (fallbackValue(m.ver, () => null)) !== x.ver) throw new Error("Thistle magic, machine and version disagree");
+    const sections = fallbackValue(m.sec, () => null), symbols = fallbackValue(m.sym, () => null), relocations = fallbackValue(m.rel, () => null), debug = fallbackValue(m.dbg, () => null), identities = fallbackValue(m.ident, () => null);
     if (!list(sections) || !list(symbols) || !list(relocations) || !list(debug) || !list(identities)) throw new Error("bad Thistle binary tables");
     const sn = new Set<string>();
     for (const q0 of sections) {
-      const q = rec(q0), off = num(q.at ?? null, "section offset"), len = num(q.len ?? null, "section length"), size = num(q.size ?? null, "section size");
+      const q = rec(q0), off = num(fallbackValue(q.at, () => null), "section offset"), len = num(fallbackValue(q.len, () => null), "section length"), size = num(fallbackValue(q.size, () => null), "section size");
       if (off + len > pn || len > size) throw new Error("section exceeds Thistle binary payload");
-      const align = num(q.align ?? null, "section alignment");
+      const align = num(fallbackValue(q.align, () => null), "section alignment");
       if (!align || (align & (align - 1))) throw new Error("section alignment is not a power of two");
-      const name = str(q.name ?? null, "section name"); if (sn.has(name)) throw new Error(`duplicate section ${name}`); sn.add(name);
-      x.sec.push({ name, flg: str(q.flg ?? null, "section flags"), align, size, addr: num(q.addr ?? null, "section address"), data: b.slice(16 + hn + off, 16 + hn + off + len) });
+      const name = str(fallbackValue(q.name, () => null), "section name"); if (sn.has(name)) throw new Error(`duplicate section ${name}`); sn.add(name);
+      x.sec.push({ name, flg: str(fallbackValue(q.flg, () => null), "section flags"), align, size, addr: num(fallbackValue(q.addr, () => null), "section address"), data: b.slice(16 + hn + off, 16 + hn + off + len) });
     }
     for (const q0 of symbols) {
-      const q = rec(q0), bind = str(q.bind ?? null, "symbol binding"), type = str(q.type ?? null, "symbol type"), vis = str(q.vis ?? null, "symbol visibility");
+      const q = rec(q0), bind = str(fallbackValue(q.bind, () => null), "symbol binding"), type = str(fallbackValue(q.type, () => null), "symbol type"), vis = str(fallbackValue(q.vis, () => null), "symbol visibility");
       if ((bind !== "local" && bind !== "global" && bind !== "weak") || (type !== "none" && type !== "func" && type !== "object" && type !== "section") || (vis !== "default" && vis !== "hidden")) throw new Error("bad symbol attributes");
-      x.sym.push({ name: str(q.name ?? null, "symbol name"), bind, type, vis, sec: str(q.sec ?? null, "symbol section"), val: num(q.val ?? null, "symbol value"), size: num(q.size ?? null, "symbol size") });
+      x.sym.push({ name: str(fallbackValue(q.name, () => null), "symbol name"), bind, type, vis, sec: str(fallbackValue(q.sec, () => null), "symbol section"), val: num(fallbackValue(q.val, () => null), "symbol value"), size: num(fallbackValue(q.size, () => null), "symbol size") });
     }
     for (const q0 of debug) {
       const q = rec(q0);
-      x.dbg.push({ sec: str(q.sec ?? null, "debug section"), off: num(q.off ?? null, "debug offset"), file: str(q.file ?? null, "debug file"), line: num(q.line ?? null, "debug line"), col: num(q.col ?? null, "debug column") });
+      x.dbg.push({ sec: str(fallbackValue(q.sec, () => null), "debug section"), off: num(fallbackValue(q.off, () => null), "debug offset"), file: str(fallbackValue(q.file, () => null), "debug file"), line: num(fallbackValue(q.line, () => null), "debug line"), col: num(fallbackValue(q.col, () => null), "debug column") });
     }
     for (const s of identities) x.ident.push(str(s, "ident"));
     if (x instanceof Obj) readRelocations(x, relocations);

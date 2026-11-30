@@ -1,4 +1,5 @@
-import type { Inc } from "./pre.js";
+import { fallbackValue } from "./checked.js";
+import type { Inc } from "./preprocessor.js";
 
 export const SYS_TAS = `.arch thistle64
 .code64
@@ -142,5 +143,5 @@ const src = new Map<string, string>([
 ]);
 
 export const libInc = (name: string): Inc => {
-  const s = src.get(name) ?? null; if (s === null) throw new Error(`include not found: ${name}`); return { src: s, file: name };
+  const s = fallbackValue(src.get(name), () => null); if (s === null) throw new Error(`include not found: ${name}`); return { src: s, file: name };
 };

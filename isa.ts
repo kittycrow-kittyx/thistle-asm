@@ -1,3 +1,4 @@
+import { fallbackValue } from "./checked.js";
 export const I_SZ = 8;
 export const MEM_SZ = 16 * 1024 * 1024;
 export const TEXT_AT = 0x1000;
@@ -62,18 +63,18 @@ const alias = new Map<string, number>([["fp", 13], ["sp", 14], ["lr", 15]]);
 
 export const reg = (s: string): number | null => {
   const k = s.trim().toLowerCase();
-  const a = (alias.get(k) ?? null);
+  const a = (fallbackValue(alias.get(k), () => null));
   if (a != null) return a;
   const m = /^r(\d+)$/.exec(k);
   if (!m) return null;
-  const n = Number((m[1] ?? NaN));
+  const n = Number((fallbackValue(m[1], () => NaN)));
   return n >= 0 && n < 16 ? n : null;
 };
 
 export const rname = (n: number): string => n === 13 ? "fp" : n === 14 ? "sp" : n === 15 ? "lr" : `r${n}`;
 
 export const word = (op: Op, ...operands: [] | [number] | [number, number] | [number, number, number] | [number, number, number, number]): Uint8Array => {
-  const d = operands[0] ?? 0, a = operands[1] ?? 0, b = operands[2] ?? 0, imm = operands[3] ?? 0;
+  const d = fallbackValue(operands[0], () => 0), a = fallbackValue(operands[1], () => 0), b = fallbackValue(operands[2], () => 0), imm = fallbackValue(operands[3], () => 0);
   const x = new Uint8Array(I_SZ);
   x[0] = op; x[1] = d; x[2] = a; x[3] = b;
   new DataView(x.buffer).setInt32(4, imm, true);
@@ -97,7 +98,7 @@ export const decode = (b: Uint8Array, at: number): DecIns => {
 const mem = (a: number, n: number): string => `[${rname(a)}${n < 0 ? " - " : n > 0 ? " + " : ""}${n ? Math.abs(n) : ""}]`;
 
 export const text = (x: DecIns, pc = 0): string => {
-  const i = (BY_OP.get(x.op) ?? null);
+  const i = (fallbackValue(BY_OP.get(x.op), () => null));
   if (!i) return `.word 0x${x.op.toString(16).padStart(2, "0")} ; bad opcode`;
   const n = i.name, d = rname(x.d), a = rname(x.a), b = rname(x.b);
   switch (i.form) {
